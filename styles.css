@@ -536,3 +536,9 @@ tr.editing td { background: var(--warn-bg); }
 .inv-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px 14px; margin-top: 16px; align-items: end; }
 .inv-form .form-msg, .inv-form .actions { grid-column: 1 / -1; }
 .inv-form [hidden] { display: none; }
+.link-box { background: var(--mint-2); border-radius: 10px; padding: 12px 14px; margin-bottom: 14px; }
+.link-box p { margin: 0 0 8px; }
+.link-row { display: flex; gap: 8px; margin-bottom: 6px; }
+.link-row input { flex: 1; min-width: 0; font-size: 13px; }
+.acct-ops { white-space: nowrap; }
+.acct-ops .btn + .btn { margin-left: 6px; }

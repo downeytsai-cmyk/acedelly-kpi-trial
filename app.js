@@ -1037,7 +1037,8 @@
         <div class="actions"><button class="btn ghost" id="addEmp">新增人員</button><button class="btn" id="saveEmp">儲存</button></div>
       </section>${ONLINE && role() === 'admin' ? `
       <section class="card" id="acctCard">
-        <div class="card-head"><h2>登入帳號</h2><p>寄送邀請信開通帳號；對方點信中連結設定密碼後即可登入。停用後無法登入，歷史資料保留。</p></div>
+        <div class="card-head"><h2>登入帳號</h2><p>寄送邀請信開通帳號；對方點信中連結設定密碼後即可登入。收不到信或忘記密碼時，按「複製登入連結」用 LINE 或公司信箱轉給對方。停用後無法登入，歷史資料保留。</p></div>
+        <div id="linkBox" class="link-box" hidden></div>
         <div id="acctBox"><p class="muted">讀取中…</p></div>
       </section>` : ''}`;
   }
@@ -1053,7 +1054,7 @@
         <thead><tr><th>Email</th><th>身分</th><th>對應人員</th><th>狀態</th><th></th></tr></thead>
         <tbody>${list.map(p => `<tr><td>${esc(p.email)}</td><td>${ACC_ROLE[p.role] || p.role}</td><td>${p.role === 'user' ? esc((K.emp(p.app_id) || {}).name || p.app_id) : '—'}</td>
           <td>${p.active ? '<span class="badge ok">啟用</span>' : '<span class="badge">停用</span>'}</td>
-          <td>${p.user_id === mine ? '<span class="muted small">本人</span>' : `<button class="btn ghost sm" data-acct="${p.user_id}" data-on="${p.active ? 0 : 1}">${p.active ? '停用' : '啟用'}</button>`}</td></tr>`).join('')}</tbody>
+          <td class="acct-ops">${p.user_id === mine ? '<span class="muted small">本人</span>' : `${p.active ? `<button class="btn ghost sm" data-alink="${p.user_id}" data-email="${esc(p.email)}">複製連結</button>` : ''}<button class="btn ghost sm" data-acct="${p.user_id}" data-on="${p.active ? 0 : 1}">${p.active ? '停用' : '啟用'}</button>`}</td></tr>`).join('')}</tbody>
       </table></div>
       <form id="invForm" class="inv-form" novalidate>
         <label class="lf"><span>Email <i>*</i></span><input type="email" id="invEmail" autocomplete="off"></label>
@@ -1069,6 +1070,28 @@
       if (error) { let m = error.message; try { const j = await error.context.json(); if (j && j.error) m = j.error; } catch (_) { /* 用預設訊息 */ } throw new Error(m); }
       return data;
     };
+    // 顯示連結：可複製；手機或瀏覽器不允許自動複製時，對方也能長按框內文字手動複製
+    const showLink = (email, link, kind) => {
+      const lb = $('#linkBox', root);
+      lb.hidden = false;
+      lb.innerHTML = `<p><b>${esc(email)}</b> 的${kind === 'invite' ? '開通' : '重設密碼'}連結（只能使用一次，24 小時內有效）：</p>
+        <div class="link-row"><input type="text" readonly value="${esc(link)}" aria-label="登入連結"><button type="button" class="btn sm" data-copy>複製</button></div>
+        <p class="muted small">請用 LINE 或公司信箱傳給本人。對方打開後設定密碼即可登入；連結等同登入權限，請勿轉給其他人。</p>`;
+      const inp = $('input', lb);
+      const copy = async () => {
+        try { await navigator.clipboard.writeText(link); toast('已複製連結'); }
+        catch (_) { inp.focus(); inp.select(); toast('請按 Ctrl＋C（手機長按）複製'); }
+      };
+      $('[data-copy]', lb).onclick = copy;
+      inp.onfocus = () => inp.select();
+      copy(); lb.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    };
+    $$('[data-alink]', box).forEach(b => b.onclick = async () => {
+      b.disabled = true;
+      try { const r = await call({ action: 'link', userId: b.dataset.alink, redirectTo: location.origin + location.pathname }); showLink(b.dataset.email, r.link, r.kind); }
+      catch (e) { toast('無法產生連結：' + e.message, 'err'); }
+      b.disabled = false;
+    });
     $$('[data-acct]', box).forEach(b => b.onclick = async () => {
       b.disabled = true;
       try { await call({ action: 'setActive', userId: b.dataset.acct, active: b.dataset.on === '1' }); toast(b.dataset.on === '1' ? '帳號已啟用' : '帳號已停用'); loadAccounts(root); }
@@ -1082,8 +1105,10 @@
       const btn = $('button[type=submit]', ev.target); btn.disabled = true; m.textContent = '';
       try {
         await K.Store.flush();   // 先確定人員主檔已寫入雲端
-        await call({ action: 'invite', email, role: r, appId, redirectTo: location.origin + location.pathname });
-        toast('邀請信已寄出：' + email); loadAccounts(root);
+        const res = await call({ action: 'invite', email, role: r, appId, redirectTo: location.origin + location.pathname });
+        if (res.mailed) toast('邀請信已寄出：' + email);
+        else { toast('帳號已開通（寄信額度已滿，改用連結）'); showLink(email, res.link, 'invite'); }
+        loadAccounts(root);
       } catch (e) { btn.disabled = false; m.textContent = '邀請失敗：' + e.message; }
     };
   }
