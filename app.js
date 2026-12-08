@@ -3,7 +3,7 @@
   const K = window.Core, C = K.C;
   K.Store.load();
   const db = () => K.Store.db;
-  const ONLINE = K.Store.online, sb = K.Store.sb;   // 線上試行版（Supabase）；否則為單機示範
+  const ONLINE = K.Store.online, sb = K.Store.sb, ON_ = window.KPI_ONLINE || {};   // 線上試行版（Supabase）；否則為單機示範
 
   /* ---------- 小工具 ---------- */
   const $ = (s, el = document) => el.querySelector(s);
@@ -181,6 +181,12 @@
   function onlineCard() {
     const mode = ui.authMode || 'login';
     if (mode === 'busy') return `<section class="login-card"><div class="sec-title"><span class="zh">連線中</span><span class="en">LOADING</span></div><p class="muted">正在讀取雲端資料…</p></section>`;
+    if (mode === 'verify') return `<section class="login-card">
+          <div class="sec-title"><span class="zh">${ON_.vtype === 'invite' ? '啟用帳號' : '重設密碼'}</span><span class="en">WELCOME</span></div>
+          <p>${ON_.vtype === 'invite' ? '內勤主管已為你開通帳號。' : '這是重設密碼的連結。'}按下方按鈕後設定你的登入密碼。</p>
+          <p class="form-msg" id="lgMsg" role="alert"></p>
+          <button type="button" class="btn block" id="vtGo">開始設定密碼</button>
+          <p class="login-note">連結只能使用一次。若顯示已失效，請向內勤主管索取新連結。</p></section>`;
     if (mode === 'setpw') return `<section class="login-card">
           <div class="sec-title"><span class="zh">${ui.authType === 'invite' ? '設定登入密碼' : '重設密碼'}</span><span class="en">PASSWORD</span></div>
           <form id="pwForm" novalidate>
@@ -210,6 +216,15 @@
   }
   function bindOnlineLogin(L) {
     const msg = t => { const m = $('#lgMsg', L); if (m) { m.classList.remove('ok'); m.textContent = t; } };
+    const vg = $('#vtGo', L);
+    if (vg) vg.onclick = async () => {
+      vg.disabled = true; msg('');
+      await sb.auth.signOut({ scope: 'local' }).catch(() => {});   // 同一台電腦若已登入別的帳號，先登出
+      const { data, error } = await sb.auth.verifyOtp({ token_hash: ON_.vt, type: ON_.vtype });
+      if (error || !data.user) { vg.disabled = false; msg('連結已失效或已使用過，請向內勤主管索取新連結（人員管理 → 複製連結）'); return; }
+      ui.authType = ON_.vtype; ui.authEmail = data.user.email; ON_.vt = null;
+      ui.authMode = 'setpw'; renderLogin();
+    };
     $$('[data-amode]', L).forEach(b => b.onclick = () => { const e = $('#lgEmail', L); if (e) ui.authEmail = e.value.trim(); ui.authMode = b.dataset.amode; ui.authNote = ''; renderLogin(); });
     const lf = $('#loginForm', L);
     if (lf) lf.onsubmit = async ev => {
@@ -1797,6 +1812,12 @@
     ui.authMode = 'busy'; render();
     sb.auth.getSession().then(({ data: { session } }) => {
       const t = window.KPI_ONLINE.authType;
+      if (ON_.vt) { ui.authMode = 'verify'; renderLogin(); return; }
+      if (ON_.authErr && !session) {
+        ui.authMode = 'login'; renderLogin();
+        const m = $('#lgMsg'); if (m) m.textContent = /expired|denied|invalid/i.test(ON_.authErr) ? '這個連結已失效或已被使用過，請向內勤主管索取新連結' : '連結無法使用：' + ON_.authErr;
+        return;
+      }
       if (session && (t === 'invite' || t === 'recovery')) { ui.authType = t; ui.authEmail = session.user.email; ui.authMode = 'setpw'; renderLogin(); }
       else if (session) afterAuth();
       else { ui.authMode = 'login'; renderLogin(); }
